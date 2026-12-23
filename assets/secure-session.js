@@ -16,7 +16,11 @@
   if(routes[rpc])url.pathname='/rest/v1/rpc/'+routes[rpc];
   // A public profile must never request the credential columns via select(*).
   if(url.pathname==='/rest/v1/users'&&url.searchParams.get('select')==='*')url.searchParams.set('select',safeColumns);
-  const response=await originalFetch(new Request(url, new Request(request,{headers})));
+  // Send a buffered body. Rebuilding a Request from another Request turns the body
+  // into a stream, which Safari/iOS rejects ("ReadableStream uploading is not supported").
+  const options={method:request.method,headers,mode:request.mode,credentials:request.credentials,cache:request.cache,redirect:request.redirect,signal:request.signal};
+  if(!['GET','HEAD'].includes(request.method))options.body=await request.arrayBuffer();
+  const response=await originalFetch(url.href,options);
   if(response.ok&&['verify_password','register_user','google_login'].includes(rpc)){
    const data=await response.clone().json();const user=Array.isArray(data)?data[0]:data;
    if(user?.session_token&&user.id){

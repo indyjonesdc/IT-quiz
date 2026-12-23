@@ -6,8 +6,8 @@ try {
 } catch (e) {
     location.replace('index.html');
 }
-const SUPABASE_URL = 'https://nueprvtkefezraibnlyo.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_kEir70MApmMucBkp5BHpzg_jhDettKH';
+const SUPABASE_URL = 'https://indygames-api.lukasek-reisinger.workers.dev';
+const SUPABASE_KEY = '';
 const {
     createClient
 } = supabase;
@@ -427,7 +427,7 @@ function App() {
             if (edgeOk) {
                 setQuestionsLoaded(true);
             } else {
-                loadQuestionsFromDB().then(ok => setQuestionsLoaded(ok));
+                loadQuestionsFromDB().then(() => setQuestionsLoaded(true)); // minihry jdou hrát i bez serveru
             }
         });
         loadScores();
@@ -836,7 +836,7 @@ function App() {
             fontSize: 13,
             color: '#ff8888'
         }
-    }, "⚠️ Databáze není připojena — vyplň SUPABASE_URL a SUPABASE_KEY v HTML souboru"), comboPopup && (() => {
+    }, "⚠️ Server teď není dostupný — hrát můžeš, výsledky se ale neuloží"), comboPopup && (() => {
         const cfg = {
             3: {
                 emoji: '🔥',

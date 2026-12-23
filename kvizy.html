@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="cs">
 <head>
-<script src="assets/secure-session.js?v=20261223"></script>
+<script src="assets/indy-backend.js?v=20261223b"></script>
 <meta charset="UTF-8"/>
 <link rel="preconnect" href="https://cdnjs.cloudflare.com"/>
 <link rel="preconnect" href="https://cdn.jsdelivr.net"/>
-<link rel="dns-prefetch" href="https://nueprvtkefezraibnlyo.supabase.co"/>
+<link rel="preconnect" href="https://indygames-api.lukasek-reisinger.workers.dev" crossorigin/>
 
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>INDYGAMES — denní český kvíz</title><meta property="og:type" content="website"/><meta property="og:site_name" content="INDYGAMES"/><meta property="og:title" content="INDYGAMES — denní český kvíz"/><meta property="og:description" content="Každý den nový kvíz. Otestuj své znalosti a poměř se s ostatními. Zdarma, česky."/><meta property="og:url" content="https://indygames.cz"/><meta property="og:image" content="https://indygames.cz/og.png"/><meta name="twitter:card" content="summary_large_image"/><meta name="twitter:title" content="INDYGAMES — denní český kvíz"/><meta name="twitter:description" content="Každý den nový kvíz. Otestuj své znalosti a poměř se s ostatními. Zdarma, česky."/><meta name="twitter:image" content="https://indygames.cz/og.png"/>
@@ -28,7 +28,6 @@ if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.ser
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;background:#0a0a0f}
@@ -61,7 +60,7 @@ body{font-family:'Inter', sans-serif;color:#e0e8ff;overflow-x:hidden}
 <script src="assets/questions-archive.js?v=3"></script>
 <link rel="stylesheet" href="assets/daily-classic.css?v=3.2"/>
 <script src="assets/daily.js?v=3.2"></script>
-<script src="assets/legacy-kvizy.js?v=3"></script>
+<script src="assets/legacy-kvizy.js?v=20261223b"></script>
 
 <!-- ═══ DONATE: Kup mi rohlík ═══ -->
 <style>

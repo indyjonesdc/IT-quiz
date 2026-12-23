@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="cs">
 <head>
-<script src="assets/secure-session.js?v=20261223"></script>
+<script src="assets/indy-backend.js?v=20261223b"></script>
 <meta charset="UTF-8"/>
 <link rel="preconnect" href="https://cdnjs.cloudflare.com"/>
 <link rel="preconnect" href="https://cdn.jsdelivr.net"/>
-<link rel="dns-prefetch" href="https://nueprvtkefezraibnlyo.supabase.co"/>
+<link rel="preconnect" href="https://indygames-api.lukasek-reisinger.workers.dev" crossorigin/>
 
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Denní kvíz a minihry online zdarma v češtině | IndyGames</title><meta property="og:type" content="website"/><meta property="og:site_name" content="INDYGAMES"/><meta property="og:title" content="INDYGAMES — denní český kvíz a minihry"/><meta property="og:description" content="Otestuj své znalosti v denním kvízu a zahraj si minihry pro víc hráčů. Zdarma, česky."/><meta property="og:url" content="https://indygames.cz"/><meta property="og:image" content="https://indygames.cz/og.png"/><meta property="og:image:width" content="1200"/><meta property="og:image:height" content="630"/><meta property="og:image:type" content="image/png"/><meta property="og:image:alt" content="INDYGAMES — kvízy a minihry"/><meta name="twitter:card" content="summary_large_image"/><meta name="twitter:title" content="INDYGAMES — denní český kvíz a minihry"/><meta name="twitter:description" content="Otestuj své znalosti v denním kvízu a zahraj si minihry pro víc hráčů. Zdarma, česky."/><meta name="twitter:image" content="https://indygames.cz/og.png"/>
@@ -23,7 +23,6 @@
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230a0a0f'/%3E%3Ctext y='.92em' font-size='62' x='50' text-anchor='middle'%3E🎮%3C/text%3E%3C/svg%3E"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet"/>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{height:100%}
@@ -144,8 +143,8 @@ body::after{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;bac
 
 <script>
   // ─── Supabase (stejné údaje jako appka) ───
-  const SUPABASE_URL = 'https://nueprvtkefezraibnlyo.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_kEir70MApmMucBkp5BHpzg_jhDettKH';
+  const SUPABASE_URL = 'https://indygames-api.lukasek-reisinger.workers.dev';
+  const SUPABASE_KEY = '';
   let db = null;
   try {
     if (window.supabase && SUPABASE_URL) db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);

@@ -1,0 +1,14 @@
+CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT NOT NULL,name_key TEXT NOT NULL UNIQUE,password TEXT,company TEXT,position TEXT,fav_hw TEXT,os_religion TEXT,coffee_cups TEXT,debug_style TEXT,superpower TEXT,avatar_url TEXT,cheater INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,legacy INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires_at INTEGER NOT NULL);
+CREATE INDEX sessions_user ON sessions(user_id);
+CREATE TABLE google_accounts(sub TEXT PRIMARY KEY,player_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL);
+CREATE TABLE limits(k TEXT PRIMARY KEY,start INTEGER NOT NULL,n INTEGER NOT NULL);
+CREATE TABLE scores(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_name TEXT NOT NULL,date TEXT NOT NULL,quiz_mode TEXT NOT NULL,score INTEGER NOT NULL,correct INTEGER,total INTEGER,timestamp INTEGER,created_at TEXT,time_saved INTEGER,perfect INTEGER,play_log TEXT,suspect INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX scores_day ON scores(user_id,date,quiz_mode);
+CREATE INDEX scores_date ON scores(date);
+CREATE TABLE minigame_scores(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_name TEXT NOT NULL,game TEXT NOT NULL,score INTEGER NOT NULL,detail TEXT,played_at TEXT NOT NULL);
+CREATE INDEX mg_best ON minigame_scores(game,user_id,score DESC);
+CREATE TABLE monthly_champions(id TEXT PRIMARY KEY,month TEXT NOT NULL UNIQUE,user_id TEXT NOT NULL,user_name TEXT NOT NULL,total_score INTEGER NOT NULL,days_played INTEGER NOT NULL);
+CREATE TABLE map_stats(user_name TEXT PRIMARY KEY,rounds INTEGER,sum_km REAL,best_km REAL,close25 INTEGER,perfect5 INTEGER,total_pts INTEGER,games INTEGER,by_type TEXT,updated_at TEXT);
+CREATE TABLE questions(id INTEGER PRIMARY KEY,cat TEXT,q TEXT NOT NULL,opts TEXT NOT NULL,a INTEGER NOT NULL,mode TEXT NOT NULL,explanation TEXT);
+CREATE TABLE avatars(user_id TEXT PRIMARY KEY,mime TEXT NOT NULL,data BLOB NOT NULL,updated_at TEXT NOT NULL);

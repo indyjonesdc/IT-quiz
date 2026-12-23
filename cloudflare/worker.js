@@ -17,7 +17,18 @@ const unurl = s => unb64(s.replace(/-/g, "+").replace(/_/g, "/"));
 const same = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 const day = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Prague" }).format(new Date());
 const pick = u => Object.fromEntries(PROFILE.map(k => [k, u[k] ?? null]));
-const ipOf = req => req.headers.get("cf-connecting-ip") || "?";
+const rawIp = req => req.headers.get("cf-connecting-ip") || "?";
+// Do databaze jde jen otisk adresy, ktery se kazdy den meni.
+const ipOf = async req => (await sha(day() + "|indygames|" + rawIp(req))).slice(0, 32);
+async function throttle(binding, req) {
+  if (binding && !(await binding.limit({ key: rawIp(req) })).success) throw new Fail(429, "PT429", "Příliš mnoho požadavků. Zkus to za minutu.");
+}
+async function readText(req, max) {
+  if (Number(req.headers.get("content-length") || 0) > max) throw new Fail(413, "TOO_BIG", "Příliš velká data.");
+  const out = []; let n = 0;
+  if (req.body) for await (const c of req.body) { n += c.byteLength; if (n > max) throw new Fail(413, "TOO_BIG", "Příliš velká data."); out.push(c); }
+  return new TextDecoder().decode(await new Blob(out).arrayBuffer());
+}
 
 async function limit(env, key, max, ms, message) {
   const now = Date.now();
@@ -111,13 +122,21 @@ async function oldCall(path, body, bearer) {
   if (!r.ok) throw new Fail(503, "OLD_DB", "Starší účet teď nejde ověřit. Zkus to prosím za chvíli.");
   return r.json();
 }
-const nameKey = n => String(n).trim().toLowerCase();
+const tidy = n => String(n ?? "").normalize("NFKC").trim().replace(/\s+/g, " ");
+const nameKey = n => tidy(n).toLowerCase();
+// Zadne neviditelne znaky ani michani latinky s azbukou nebo rectinou: nikdo se nema vydavat za jineho hrace.
+function cleanName(n) {
+  const s = tidy(n), latin = /\p{Script=Latin}/u.test(s), other = /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(s);
+  return s.length >= 2 && s.length <= 20 && /[\p{L}\p{N}]/u.test(s) && !/[\p{C}\u115f\u1160\u2800\u3164\uffa0]/u.test(s) && !(latin && other) ? s : null;
+}
 const okPassword = p => typeof p === "string" && p.length >= 8 && enc.encode(p).length <= 72;
 
 async function login(req, env, b) {
   const name = String(b.p_name ?? ""), pw = String(b.p_password ?? "");
-  await limit(env, "li:" + ipOf(req), 150, 9e5, "Příliš mnoho pokusů. Zkus přihlášení za 15 minut.");
-  await limit(env, "l:" + await sha(nameKey(name)), 20, 9e5, "Příliš mnoho pokusů. Zkus přihlášení za 15 minut.");
+  const who = await sha(nameKey(name)), from = await ipOf(req), many = "Příliš mnoho pokusů. Zkus přihlášení za 15 minut.";
+  await limit(env, "li:" + from, 150, 9e5, many);
+  await limit(env, "ln:" + who.slice(0, 32) + from, 20, 9e5, many); // cizi pokusy odjinud majitele uctu nezamknou
+  await limit(env, "l:" + who, 600, 9e5, many);
   if (!name || name.length > 100 || enc.encode(pw).length > 72) return [];
   const u = await env.DB.prepare("SELECT * FROM users WHERE name_key=?").bind(nameKey(name)).first();
   if (u?.password) {
@@ -128,9 +147,10 @@ async function login(req, env, b) {
 }
 
 async function register(req, env, b) {
-  await limit(env, "r:" + ipOf(req), 30, 36e5);
-  const name = String(b.p_name ?? "").trim(), pw = b.p_password, p = b.p_profile && typeof b.p_profile === "object" ? b.p_profile : {};
-  if (name.length < 2 || name.length > 20 || /[\u0000-\u001f\u007f]/.test(name) || !okPassword(pw)) throw new Fail(400, "22023", "Přezdívka musí mít 2–20 znaků a heslo alespoň 8 znaků (nejvýše 72 bajtů).");
+  await limit(env, "r:" + await ipOf(req), 30, 36e5);
+  const name = cleanName(b.p_name), pw = b.p_password, p = b.p_profile && typeof b.p_profile === "object" ? b.p_profile : {};
+  if (!okPassword(pw)) throw new Fail(400, "22023", "Heslo musí mít alespoň 8 znaků, nejvýše 72 bajtů.");
+  if (!name) throw new Fail(400, "22023", "Přezdívka musí mít 2–20 běžných znaků, bez neviditelných a bez míchání abeced.");
   const id = crypto.randomUUID();
   const extra = PROFILE.slice(2, 9).map(k => p[k] == null ? null : String(p[k]).slice(0, 200));
   try {
@@ -157,7 +177,7 @@ async function googleClaims(token, nonce) {
   return c;
 }
 async function google(req, env, b) {
-  await limit(env, "g:" + ipOf(req), 60, 9e5);
+  await limit(env, "g:" + await ipOf(req), 60, 9e5);
   const c = await googleClaims(b.token, b.nonce);
   let pid = (await env.DB.prepare("SELECT player_id FROM google_accounts WHERE sub=?").bind(c.sub).first())?.player_id;
   if (!pid) {
@@ -174,7 +194,7 @@ async function google(req, env, b) {
     const now = new Date().toISOString();
     if (!pid) {
       pid = "google_" + crypto.randomUUID();
-      const tag = (await sha(c.sub)).slice(0, 15), base = (String(c.name || "").trim() || "Hráč").slice(0, 20);
+      const tag = (await sha(c.sub)).slice(0, 15), base = cleanName(tidy(c.name).replace(/\p{C}/gu, "").slice(0, 20)) || "Hráč";
       const pic = /^https:\/\//.test(c.picture || "") ? String(c.picture).slice(0, 500) : null;
       let done = false;
       for (const n of [base, base.slice(0, 11) + "_" + tag.slice(0, 8), "Hráč_" + tag]) {
@@ -220,9 +240,10 @@ async function select(env, b) {
   const t = Object.hasOwn(T, b.t) ? T[b.t] : null; if (!t) throw new Fail(404, "PGRST205", "Tabulka neexistuje.");
   const cols = !b.sel || b.sel === "*" ? t.cols : String(b.sel).split(",").map(x => x.trim());
   if (!cols.length || cols.some(c => !t.cols.includes(c))) throw badReq();
-  const where = [], args = [];
-  for (const [op, c, v] of b.f || []) {
-    if (!t.cols.includes(c)) throw badReq();
+  const where = [], args = [], plain = x => x === null || ["string", "number", "boolean"].includes(typeof x), list = x => x == null ? [] : Array.isArray(x) && x.length <= 20 && x.every(Array.isArray) ? x : null;
+  const filters = list(b.f), sorting = list(b.order); if (!filters || !sorting) throw badReq();
+  for (const [op, c, v] of filters) {
+    if (!t.cols.includes(c) || !(op === "in" ? Array.isArray(v) && v.every(plain) : plain(v))) throw badReq();
     if (op === "eq") { where.push(c + "=?"); args.push(typeof v === "boolean" ? +v : v); }
     else if (op === "ilike" && b.t === "users" && c === "name") { where.push("name_key=?"); args.push(nameKey(v)); }
     else if (op === "like") { where.push(c + " LIKE ?"); args.push(String(v)); }
@@ -230,17 +251,20 @@ async function select(env, b) {
     else throw badReq();
   }
   let sql = "SELECT " + cols.join(",") + " FROM " + (t.from || b.t) + (where.length ? " WHERE " + where.join(" AND ") : "");
-  const ord = (b.order || []).map(([c, asc]) => { if (!t.cols.includes(c)) throw badReq(); return c + (asc ? " ASC" : " DESC"); });
+  const ord = sorting.map(([c, asc]) => { if (!t.cols.includes(c)) throw badReq(); return c + (asc ? " ASC" : " DESC"); });
   if (ord.length) sql += " ORDER BY " + ord.join(",");
   sql += " LIMIT " + Math.min(5000, Math.max(0, Number.isInteger(b.limit) ? b.limit : 5000));
   return (await env.DB.prepare(sql).bind(...args).all()).results.map(r => shape(t, r));
 }
+// Horni meze jsou zhruba nasobky dosavadnich rekordu; zastavi nesmysly, ne sikovneho podvodnika.
+const CAPS = { meteorrun: 1e5, codehunt: 1e4, colorduel: 2e4, memoryduel: 2e4, naval: 1e5, stopwatch: 1e6, targets: 5e4, balance: 1e5, tower: 5e5, slash: 5e5, mapbattle: 1e5, quizbattle: 1e5, stopbattle: 5e6, fiveten: 1e5, worldmap: 1e5, clickrace5: 1000, clickrace10: 2000, clickrace15: 3000, clickrace20: 4000 };
+const QUIZ_MAX = 18300; // 15 x 1000 + kombo 13 x 100 + bezchybny kviz 2000
 const int = (v, lo, hi, d = null) => { if (v == null) return d; v = Number(v); if (!Number.isFinite(v) || v < lo || v > hi) throw badReq("Neplatná hodnota."); return Math.round(v); };
 const num = v => { if (v == null) return null; v = Number(v); if (!Number.isFinite(v)) throw badReq("Neplatná hodnota."); return v; };
 const js = (v, max) => { if (v == null) return null; const s = JSON.stringify(v); if (s.length > max) throw badReq("Příliš velká data."); return s; };
 const idOf = v => { v = String(v ?? ""); if (!/^[\w-]{1,64}$/.test(v)) throw badReq("Neplatné ID."); return v; };
 const own = (s, id) => { if (id !== s.id) throw new Fail(403, "42501", "Zapisovat jde jen ke svému účtu."); };
-const eqOf = (b, c) => (b.f || []).find(x => x[0] === "eq" && x[1] === c)?.[2];
+const eqOf = (b, c) => (Array.isArray(b.f) ? b.f : []).find(x => Array.isArray(x) && x[0] === "eq" && x[1] === c)?.[2];
 
 async function write(req, env, b) {
   const s = await need(req, env), v = Array.isArray(b.v) ? b.v[0] : b.v;
@@ -249,8 +273,8 @@ async function write(req, env, b) {
   const now = new Date().toISOString(), what = b.t + ":" + b.op;
   if (what === "minigame_scores:insert") {
     own(s, v.user_id);
-    if (!/^[\w-]{1,40}$/.test(v.game || "")) throw badReq("Neplatná hra.");
-    const row = [s.id, s.name, v.game, int(v.score, -1e9, 1e9, 0), js(v.detail, 8000), now], q = "INSERT INTO minigame_scores(id,user_id,user_name,game,score,detail,played_at) VALUES(?,?,?,?,?,?,?)", id = idOf(v.id);
+    if (typeof v.game !== "string" || !Object.hasOwn(CAPS, v.game)) throw badReq("Neplatná hra.");
+    const row = [s.id, s.name, v.game, int(v.score, 0, CAPS[v.game], 0), js(v.detail, 8000), now], q = "INSERT INTO minigame_scores(id,user_id,user_name,game,score,detail,played_at) VALUES(?,?,?,?,?,?,?)", id = idOf(v.id);
     try { await env.DB.prepare(q).bind(id, ...row).run(); }
     catch (e) {
       if (!/UNIQUE/i.test(e.message)) throw e;
@@ -262,9 +286,9 @@ async function write(req, env, b) {
   }
   if (what === "scores:insert" || what === "scores:update") {
     own(s, v.user_id);
-    if (!/^\d{4}-\d\d-\d\d$/.test(v.date || "") || Math.abs(Date.parse(v.date) - Date.parse(day())) > 2 * 864e5) throw badReq("Neplatné datum.");
+    if (!/^\d{4}-\d\d-\d\d$/.test(v.date || "") || v.date > day() || Date.parse(day()) - Date.parse(v.date) > 864e5) throw badReq("Neplatné datum.");
     const mode = v.quiz_mode || "it"; if (!["it", "general", "film"].includes(mode)) throw badReq();
-    const row = [s.name, int(v.score, -1e5, 2e5, 0), int(v.correct, 0, 100), int(v.total, 0, 100), int(v.timestamp, 0, 1e14), int(v.time_saved, 0, 1e5, 0), v.perfect ? 1 : 0, js(v.play_log ?? [], 40000)];
+    const row = [s.name, int(v.score, 0, QUIZ_MAX, 0), int(v.correct, 0, 15, 0), int(v.total, 0, 15, 15), int(v.timestamp, 0, 1e14), int(v.time_saved, 0, 1e5, 0), v.perfect ? 1 : 0, js(v.play_log ?? [], 40000)];
     if (b.op === "update") {
       await env.DB.prepare("UPDATE scores SET user_name=?,score=?,correct=?,total=?,timestamp=?,time_saved=?,perfect=?,play_log=? WHERE id=? AND user_id=?").bind(...row, idOf(eqOf(b, "id")), s.id).run();
       return null;
@@ -292,11 +316,11 @@ async function write(req, env, b) {
     const set = [], args = [];
     for (const k of keys) {
       let x = v[k] == null ? null : String(v[k]).slice(0, 500);
-      if (k === "name") { x = (x || "").trim(); if (x.length < 2 || x.length > 20) throw badReq("Přezdívka musí mít 2–20 znaků."); set.push("name_key=?"); args.push(nameKey(x)); }
-      if (k === "avatar_url" && x && !/^https:\/\//.test(x)) throw badReq();
+      if (k === "name") { x = cleanName(x); if (!x) throw badReq("Přezdívka musí mít 2–20 běžných znaků, bez neviditelných a bez míchání abeced."); set.push("name_key=?"); args.push(nameKey(x)); }
+      if (k === "avatar_url" && x && x !== new URL(req.url).origin + "/avatars/" + s.id && !/^https:\/\/lh3\.googleusercontent\.com\/[\w.\/=-]+$/.test(x)) continue;
       set.push(k + "=?"); args.push(x);
     }
-    try { await env.DB.prepare("UPDATE users SET " + set.join(",") + " WHERE id=?").bind(...args, s.id).run(); }
+    if (set.length) try { await env.DB.prepare("UPDATE users SET " + set.join(",") + " WHERE id=?").bind(...args, s.id).run(); }
     catch (e) { if (/UNIQUE/i.test(e.message)) throw new Fail(409, "23505", "Tato přezdívka je již obsazená."); throw e; }
     return select(env, { t: "users", sel: "*", f: [["eq", "id", s.id]] });
   }
@@ -336,7 +360,7 @@ export class Room extends DurableObject {
   constructor(ctx, env) { super(ctx, env); this.rate = new WeakMap(); ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); }
   async fetch(req) {
     const key = new URL(req.url).searchParams.get("key") || crypto.randomUUID();
-    if (this.ctx.getWebSockets().length >= 40) return new Response("full", { status: 503 });
+    if (this.ctx.getWebSockets().length >= 24) return new Response("full", { status: 503 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ key: key.slice(0, 64), ref: crypto.randomUUID(), at: Date.now(), meta: null });
@@ -353,7 +377,7 @@ export class Room extends DurableObject {
   presence(skip) { this.all(JSON.stringify({ t: "ps", s: this.state(skip) }), skip); }
   webSocketMessage(ws, m) {
     if (typeof m !== "string" || m.length > 1e6) return ws.close(1009, "too big");
-    const now = Date.now(), r = this.rate.get(ws) || { at: now, n: 0 }; if (now - r.at > 1e4) { r.at = now; r.n = 0; } r.n++; this.rate.set(ws, r); if (r.n > 300) return;
+    const now = Date.now(), r = this.rate.get(ws) || { at: now, n: 0, size: 0 }; if (now - r.at > 1e4) { r.at = now; r.n = 0; r.size = 0; } r.n++; r.size += m.length; this.rate.set(ws, r); if (r.size > 25e6) return ws.close(1008, "too much data"); if (r.n > 300) return;
     let d; try { d = JSON.parse(m); } catch { return; }
     if (d?.t === "b" && typeof d.e === "string") {
       this.all(JSON.stringify({ t: "b", e: d.e, p: d.p }), d.self ? null : ws);
@@ -390,6 +414,7 @@ export default {
         const name = p.slice(4);
         if (req.headers.get("upgrade") !== "websocket") return out({ error: { code: "UPGRADE", message: "WebSocket" } }, 426);
         if (!ok || !/^[A-Za-z0-9-]{3,60}$/.test(name)) return out({ error: { code: "42501", message: "Nepovoleno." } }, 403);
+        await throttle(env.RL_ROOM, req);
         return env.ROOM.get(env.ROOM.idFromName(name)).fetch(req);
       }
       if (req.method === "GET" && p === "/functions/v1/daily-quiz") return out(await daily(env));
@@ -399,9 +424,9 @@ export default {
       }
       if (req.method === "GET" && p === "/health") return out({ ok: true, db: (await env.DB.prepare("SELECT count(*) n FROM users").first()).n > 0 });
       if (req.method !== "POST" || !ok) return out({ error: { code: "404", message: "Nenalezeno." } }, 404);
+      await throttle(env.RL_API, req);
       if (p === "/avatar") return out({ data: await putAvatar(req, env) });
-      if (Number(req.headers.get("content-length") || 0) > 2e5) throw new Fail(413, "TOO_BIG", "Příliš velká data.");
-      let body; try { body = await req.json(); } catch { throw badReq(); }
+      const text = await readText(req, 2e5); let body; try { body = JSON.parse(text); } catch { throw badReq(); }
       if (!body || typeof body !== "object") throw badReq();
       if (p.startsWith("/rpc/") && Object.hasOwn(RPC, p.slice(5))) return out({ data: await RPC[p.slice(5)](req, env, body) });
       if (p === "/q") return out({ data: body.op === "select" ? await select(env, body) : await write(req, env, body) });

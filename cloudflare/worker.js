@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 // IndyGames API: ucty, zebricky, denni kviz, profilovky (D1) a zive mistnosti (Durable Objects).
 const ORIGINS = new Set(["https://indygames.cz", "https://www.indygames.cz"]);
 const CLIENT_ID = "245842432072-e3biuojfog6lrjf6mom4i4jul35qeb1q.apps.googleusercontent.com";
-// Stara databaze: jen k jednorazovemu overeni hesla uctu, ktere se jeste neprihlasily tady.
+// Stara databaze: jen k dohledani puvodniho profilu hrace, ktery se tam prihlasil pres Google.
 const OLD = "https://nueprvtkefezraibnlyo.supabase.co", OLD_KEY = "sb_publishable_kEir70MApmMucBkp5BHpzg_jhDettKH";
 const SESSION_MS = 14 * 864e5;
 const PROFILE = ["id", "name", "company", "position", "fav_hw", "os_religion", "coffee_cups", "debug_style", "superpower", "avatar_url"];
@@ -119,24 +119,11 @@ async function login(req, env, b) {
   await limit(env, "li:" + ipOf(req), 150, 9e5, "Příliš mnoho pokusů. Zkus přihlášení za 15 minut.");
   await limit(env, "l:" + await sha(nameKey(name)), 20, 9e5, "Příliš mnoho pokusů. Zkus přihlášení za 15 minut.");
   if (!name || name.length > 100 || enc.encode(pw).length > 72) return [];
-  let u = await env.DB.prepare("SELECT * FROM users WHERE name_key=?").bind(nameKey(name)).first();
+  const u = await env.DB.prepare("SELECT * FROM users WHERE name_key=?").bind(nameKey(name)).first();
   if (u?.password) {
     if (!await checkPassword(pw, u.password)) return [];
     if (u.password.startsWith("$2")) await env.DB.prepare("UPDATE users SET password=? WHERE id=?").bind(await hashPassword(pw), u.id).run();
-  } else {
-    if (u && !u.legacy) return [];
-    let old;
-    try { old = (await oldCall("/rest/v1/rpc/secure_login", { p_name: name, p_password: pw }))[0]; }
-    catch (e) { if (!u) return []; throw e; }
-    if (!old?.id || (u && old.id !== u.id)) return [];
-    const h = await hashPassword(pw);
-    if (u) await env.DB.prepare("UPDATE users SET password=? WHERE id=?").bind(h, u.id).run();
-    else {
-      await env.DB.prepare("INSERT INTO users(id,name,name_key,password,company,position,fav_hw,os_religion,coffee_cups,debug_style,superpower,avatar_url,created_at,legacy) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)")
-        .bind(old.id, old.name, nameKey(old.name), h, ...PROFILE.slice(2).map(k => old[k] ?? null), new Date().toISOString()).run();
-      u = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(old.id).first();
-    }
-  }
+  } else return []; // neznama prezdivka nebo ucet jen pres Google
   return [{ ...pick(u), session_token: await issue(env, u.id) }];
 }
 
